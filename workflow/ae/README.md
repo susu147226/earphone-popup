@@ -73,8 +73,8 @@ output/
 
 ## 交给 AI agent 使用
 
-AE 版的入口是 `workflow/ae/build_ae.py`。任务说明、执行步骤和验收清单与主工作流 README 的
-[「二、交给 AI agent 使用」](../README.md#二交给-ai-agent-使用) 相同，把命令换成：
+AE 版的入口是 `workflow/ae/build_ae.py`。任务说明、执行步骤和验收清单与根目录 README 的
+[「二、交给 AI agent 使用」](../../README.md#二交给-ai-agent-使用) 相同，把命令换成：
 
 ```powershell
 python workflow\ae\build_ae.py --project "耳机.aep" --relink "素材目录" --comp "耳机弹窗"
