@@ -1,0 +1,26 @@
+{
+  "effectcraft_cli": "D:/EffectCarft/effectcraft-cli.exe",
+  "ffmpeg": "C:/msys64/mingw64/bin/ffmpeg.exe",
+  "ffprobe": "C:/msys64/mingw64/bin/ffprobe.exe",
+  "template_aep": "templates/popup_template.aep",
+  "inner_comp": "CA01.mp4 合成 1",
+  "outer_comp": "合成 1",
+  "footage_item_id": 2,
+  "card": {
+    "width": 1440,
+    "height": 1668,
+    "center_x": 720,
+    "center_y": 958.25
+  },
+  "sharpen_anim": true,
+  "sharpen_amount": 40,
+  "sharpen_radius": 1.0,
+  "output": {
+    "width": 2880,
+    "height": 1792,
+    "fps": 30,
+    "duration": 7.0,
+    "max_mb": 4,
+    "bitrate_kbps": 4100
+  }
+}
