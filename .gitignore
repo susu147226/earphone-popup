@@ -1,6 +1,7 @@
 # 生成物
 output/
 templates/*.aep
+!templates/popup_template.aep
 templates/*.ecproj
 analysis/frames/
 analysis/ej工程结构.txt
@@ -17,3 +18,6 @@ __pycache__/
 # 系统
 Thumbs.db
 .DS_Store
+
+# 锁文件
+*.lock

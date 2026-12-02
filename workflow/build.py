@@ -70,14 +70,16 @@ function fitLayer(layer, sw, sh, mode, cardW, cardH, cx, cy, requireCover) {
 
 var inner = findComp(CFG.innerComp);
 if (!inner) fail("找不到内层合成: " + CFG.innerComp);
-var bgItem = findItemById(CFG.itemId);
+  var bgItem = findItemById(CFG.itemId);
 if (!bgItem) fail("找不到背景素材条目 id=" + CFG.itemId);
+try { bgItem.name = "背景素材"; } catch (e) {}
 var bgLayer = null;
 for (var j = 1; j <= inner.numLayers; j++) {
   var l = inner.layer(j);
   if (l.source && (l.source.id === bgItem.id || l.source.name === bgItem.name)) { bgLayer = l; break; }
 }
 if (!bgLayer) fail("内层合成里找不到背景图层");
+try { bgLayer.name = "背景"; } catch (e) {}
 
 if (CFG.animId) {
   var animItem = findItemById(CFG.animId);
@@ -405,8 +407,8 @@ class Workflow:
         problems = []
         if info["width"] != int(o["width"]) or info["height"] != int(o["height"]):
             problems.append(f"尺寸 {info['width']}x{info['height']} != {o['width']}x{o['height']}")
-        if abs(info["duration"] - self.duration) > 0.15:
-            problems.append(f"时长 {info['duration']:.3f}s 与目标 {self.duration}s 不符")
+        if info["duration"] < self.duration - 0.02:
+            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration}s")
         size_mb = path.stat().st_size / 1024 / 1024
         if size_mb > self.max_mb:
             problems.append(f"体积 {size_mb:.2f} MB 超过 {self.max_mb} MB")

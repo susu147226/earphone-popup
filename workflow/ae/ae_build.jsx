@@ -176,6 +176,7 @@ function buildLayers() {
   if (!bgLayer) throw new Error("bg layer not found in inner comp");
   var bgItem = importMedia(JOB.bgMedia, JOB.bgSequence);
   bgLayer.replaceSource(bgItem, false);
+  try { bgItem.name = "背景素材"; bgLayer.name = "背景"; } catch (e) {}
   fitLayer(bgLayer, bgItem.width, bgItem.height, JOB.fit,
            JOB.card.w, JOB.card.h, JOB.card.cx, JOB.card.cy);
   extendLayer(bgLayer, inner.duration);

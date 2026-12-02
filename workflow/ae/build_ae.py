@@ -342,8 +342,8 @@ class AEWorkflow:
         problems = []
         if info["width"] != int(o["width"]) or info["height"] != int(o["height"]):
             problems.append(f"尺寸 {info['width']}x{info['height']}")
-        if abs(info["duration"] - self.duration) > 0.15:
-            problems.append(f"时长 {info['duration']:.3f}s")
+        if info["duration"] < self.duration - 0.02:
+            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration}s")
         size_mb = path.stat().st_size / 1024 / 1024
         if size_mb > self.max_mb:
             problems.append(f"体积 {size_mb:.2f}MB")
