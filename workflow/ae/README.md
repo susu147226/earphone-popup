@@ -71,6 +71,24 @@ output/
 4. FFmpeg 编码 H.264，按 4MB 上限自动调整码率
 5. ffprobe 校验尺寸、时长、体积
 
+## 交给 AI agent 使用
+
+AE 版的入口是 `workflow/ae/build_ae.py`。任务说明、执行步骤和验收清单与主工作流 README 的
+[「二、交给 AI agent 使用」](../README.md#二交给-ai-agent-使用) 相同，把命令换成：
+
+```powershell
+python workflow\ae\build_ae.py --project "耳机.aep" --relink "素材目录" --comp "耳机弹窗"
+python workflow\ae\build_ae.py --bg "背景.mp4" --anim "动画帧目录"
+```
+
+交给 agent 时额外注明：
+
+- 先确认 `workflow/ae/config.json` 里的 `afterfx`、`aerender` 路径有效
+- 中文版 AE 的输出模块模板名通常是 `PNG 序列` / `最佳设置`，不是英文默认值；报模板找不到时改配置
+- AE 首选项需勾选「允许脚本写入文件和访问网络」
+- 运行前关闭 AE，避免脚本被现有实例接管
+- 本机没有 AE 时无法完成 AE 版验证，失败时让 agent 回报 `output/<名称>_ae_error.log`
+
 ## 注意
 
 - **先在 AE 首选项里勾选** `脚本和表达式 → 允许脚本写入文件和访问网络`（Preferences → Scripting & Expressions → Allow Scripts to Write Files and Access Network），否则收集素材和写状态文件会失败。
