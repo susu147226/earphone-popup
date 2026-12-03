@@ -50,7 +50,7 @@ def run(cmd, input_text=None, timeout=None, env=None, check=True):
 
 class AEWorkflow:
     def __init__(self, cfg, bg, anim, project, relink, comp, out_dir, name,
-                 fit, anim_fit, input_fps, keep, no_sharpen):
+                 fit, anim_fit, input_fps, keep, no_sharpen, spec=None):
         self.cfg = cfg
         self.bg = Path(bg).resolve() if bg else None
         self.anim = Path(anim).resolve() if anim else None
@@ -67,11 +67,22 @@ class AEWorkflow:
         self.no_sharpen = no_sharpen
         self.ffmpeg = Path(cfg["ffmpeg"])
         self.ffprobe = Path(cfg["ffprobe"])
-        o = cfg["output"]
-        self.duration = float(o["duration"])
-        self.fps = int(o["fps"])
-        self.max_mb = float(o["max_mb"])
-        self.bitrate = int(o["bitrate_kbps"])
+        specs = cfg.get("specs") or {}
+        spec_name = spec or cfg.get("default_spec") or "harmony"
+        if spec_name not in specs:
+            raise RuntimeError(f"未知规格: {spec_name}（可选: {', '.join(specs)}）")
+        sp = specs[spec_name]
+        self.spec_name = spec_name
+        self.spec_label = sp.get("label", spec_name)
+        self.width = int(sp["width"])
+        self.height = int(sp["height"])
+        self.fps = int(sp.get("fps", 30))
+        self.duration = float(sp["duration"])
+        self.duration_min = float(sp.get("duration_min", self.duration - 0.02))
+        self.duration_max = sp.get("duration_max")
+        self.max_mb = float(sp["max_mb"])
+        self.bitrate = int(sp["bitrate_kbps"])
+        self.post_filter = sp.get("post_filter") or ""
         self.afterfx = self.find_bin("afterfx", "AfterFX.exe")
         self.aerender = self.find_bin("aerender", "aerender.exe")
 
@@ -202,7 +213,6 @@ class AEWorkflow:
     # ---------- AE ----------
 
     def make_job(self, workdir, media, anim):
-        o = self.cfg["output"]
         safe = re.sub(r"[^\w\-]+", "_", self.name, flags=re.UNICODE).strip("_") or "output"
         out_aep = self.out_dir / f"{safe}.aep"
         assets = self.out_dir / f"{safe}_素材"
@@ -322,13 +332,23 @@ class AEWorkflow:
         out = workdir / "render.mp4"
         max_bytes = int(self.max_mb * 1024 * 1024)
         kbps = self.bitrate
-        for attempt in range(1, 5):
+        devnull = "NUL" if os.name == "nt" else "/dev/null"
+        for attempt in range(1, 7):
             log(f"编码第 {attempt} 次，码率 {kbps} kbps")
-            run([self.ffmpeg, "-y", "-v", "error", "-framerate", str(self.fps),
-                 "-start_number", str(start), "-i", pattern,
-                 "-frames:v", str(len(files)), "-c:v", "libx264",
-                 "-preset", "medium", "-pix_fmt", "yuv420p",
-                 "-b:v", f"{kbps}k", "-an", out])
+            common = [self.ffmpeg, "-y", "-v", "error", "-framerate", str(self.fps),
+                      "-start_number", str(start), "-i", pattern,
+                      "-frames:v", str(len(files))]
+            if self.post_filter:
+                common += ["-vf", self.post_filter]
+            common += ["-c:v", "libx264", "-preset", "medium", "-pix_fmt", "yuv420p",
+                       "-b:v", f"{kbps}k", "-an"]
+            if self.post_filter:
+                passlog = workdir / "ffpass"
+                run(common + ["-pass", "1", "-passlogfile", passlog,
+                              "-f", "null", devnull])
+                run(common + ["-pass", "2", "-passlogfile", passlog, out])
+            else:
+                run(common + [out])
             size = out.stat().st_size if out.exists() else 0
             log(f"  输出 {size / 1024 / 1024:.2f} MB")
             if 0 < size <= max_bytes:
@@ -338,12 +358,13 @@ class AEWorkflow:
 
     def validate(self, path):
         info = self.probe(path)
-        o = self.cfg["output"]
         problems = []
-        if info["width"] != int(o["width"]) or info["height"] != int(o["height"]):
+        if info["width"] != self.width or info["height"] != self.height:
             problems.append(f"尺寸 {info['width']}x{info['height']}")
-        if info["duration"] < self.duration - 0.02:
-            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration}s")
+        if info["duration"] < self.duration_min - 0.02:
+            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration_min}s")
+        if self.duration_max is not None and info["duration"] > self.duration_max + 0.03:
+            problems.append(f"时长 {info['duration']:.3f}s 超过 {self.duration_max}s")
         size_mb = path.stat().st_size / 1024 / 1024
         if size_mb > self.max_mb:
             problems.append(f"体积 {size_mb:.2f}MB")
@@ -376,7 +397,7 @@ class AEWorkflow:
             comp = self.run_ae(job, workdir)
             frames, files = self.render_frames(out_aep, comp, workdir)
             rendered = self.encode(frames, files, workdir)
-            final = self.out_dir / f"{safe}_{self.cfg['output']['width']}x{self.cfg['output']['height']}.mp4"
+            final = self.out_dir / f"{safe}_{self.width}x{self.height}.mp4"
             shutil.copyfile(rendered, final)
             self.validate(final)
             log(f"完成: {final}")
@@ -408,6 +429,8 @@ def main():
     ap.add_argument("--fit", choices=["cover", "contain"], default="cover")
     ap.add_argument("--anim-fit", choices=["contain", "cover"], default="contain")
     ap.add_argument("--input-fps", type=float, default=30)
+    ap.add_argument("--spec", default=None,
+                    help="输出规格：harmony（鸿蒙，默认）或 huawei4（华为 4.0）")
     ap.add_argument("--no-sharpen", action="store_true")
     ap.add_argument("--keep", action="store_true", help="保留工作目录和 PNG 帧")
     ap.add_argument("--config", default=str(CONFIG_PATH))
@@ -417,7 +440,7 @@ def main():
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
     wf = AEWorkflow(cfg, args.bg, args.anim, args.project, args.relink,
                     args.comp, args.out_dir, args.name, args.fit, args.anim_fit,
-                    args.input_fps, args.keep, args.no_sharpen)
+                    args.input_fps, args.keep, args.no_sharpen, args.spec)
     wf.execute()
 
 

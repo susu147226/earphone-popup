@@ -2,7 +2,8 @@
 """耳机弹窗预览视频工作流。
 
 输入背景（视频 / 图片 / 图片序列），可选再输入一层动画（帧序列或带透明通道的视频），
-自动在 EffectCraft 中合成、套用圆角卡片模板，渲染 2880x1792 的交付 MP4。
+自动在 EffectCraft 中合成、套用圆角卡片模板，按所选规格渲染交付 MP4：
+鸿蒙 2880x1792（左内容 + 右白遮罩）或华为 4.0 1344x1408（仅左侧内容）。
 """
 import argparse
 import json
@@ -177,7 +178,7 @@ def run(cmd, check=True, capture=True, input_text=None):
 class Workflow:
     def __init__(self, cfg, bg, out_dir, name, fit, keep, input_fps,
                  anim=None, anim_fit="contain", project=None, comp=None,
-                 relink=None, no_sharpen=False):
+                 relink=None, no_sharpen=False, spec=None):
         self.cfg = cfg
         self.bg = Path(bg).resolve() if bg else None
         self.anim = Path(anim).resolve() if anim else None
@@ -195,11 +196,22 @@ class Workflow:
         self.cli = Path(cfg["effectcraft_cli"])
         self.ffmpeg = Path(cfg["ffmpeg"])
         self.ffprobe = Path(cfg["ffprobe"])
-        o = cfg["output"]
-        self.duration = float(o["duration"])
-        self.fps = int(o["fps"])
-        self.max_mb = float(o["max_mb"])
-        self.bitrate = int(o["bitrate_kbps"])
+        specs = cfg.get("specs") or {}
+        spec_name = spec or cfg.get("default_spec") or "harmony"
+        if spec_name not in specs:
+            raise RuntimeError(f"未知规格: {spec_name}（可选: {', '.join(specs)}）")
+        sp = specs[spec_name]
+        self.spec_name = spec_name
+        self.spec_label = sp.get("label", spec_name)
+        self.width = int(sp["width"])
+        self.height = int(sp["height"])
+        self.fps = int(sp.get("fps", 30))
+        self.duration = float(sp["duration"])
+        self.duration_min = float(sp.get("duration_min", self.duration - 0.02))
+        self.duration_max = sp.get("duration_max")
+        self.max_mb = float(sp["max_mb"])
+        self.bitrate = int(sp["bitrate_kbps"])
+        self.post_filter = sp.get("post_filter") or ""
 
     # ---------- 素材处理 ----------
 
@@ -379,6 +391,8 @@ class Workflow:
         return name
 
     def render(self, proj, workdir, comp):
+        if self.post_filter:
+            return self.render_filtered(proj, workdir, comp)
         tmp = workdir / "render.mp4"
         max_bytes = int(self.max_mb * 1024 * 1024)
         kbps = self.bitrate
@@ -401,14 +415,52 @@ class Workflow:
             kbps = int(kbps * 0.85)
         raise RuntimeError(f"渲染结果超过 {self.max_mb} MB，请降低码率或分辨率")
 
+    def render_filtered(self, proj, workdir, comp):
+        """先渲染高码率母版，再裁切缩放并转码到目标规格。"""
+        master = workdir / "master.mp4"
+        log(f"渲染母版（{self.fps}fps，{self.duration:.3f}s，高码率）")
+        run([self.cli, "--project", proj, "render",
+             "--comp", comp, "--out", master,
+             "--format", "h264", "--start", "0", "--end", f"{self.duration:.3f}",
+             "--fps", str(self.fps), "--resolution", "full",
+             "--quality", "best", "--channels", "rgb",
+             "--bitrate", "8000", "--rate-control", "bitrate"])
+        if not master.exists():
+            raise RuntimeError("渲染未生成母版文件")
+        return self.encode_filtered(master, workdir)
+
+    def encode_filtered(self, master, workdir):
+        max_bytes = int(self.max_mb * 1024 * 1024)
+        kbps = self.bitrate
+        devnull = "NUL" if os.name == "nt" else "/dev/null"
+        for attempt in range(1, 7):
+            out = workdir / f"render_spec_{attempt}.mp4"
+            passlog = workdir / "ffpass"
+            log(f"转码第 {attempt} 次，码率 {kbps} kbps")
+            log(f"  滤镜: {self.post_filter}")
+            common = [self.ffmpeg, "-y", "-v", "error", "-i", master,
+                      "-vf", self.post_filter, "-c:v", "libx264",
+                      "-preset", "medium", "-pix_fmt", "yuv420p",
+                      "-b:v", f"{kbps}k", "-an"]
+            run(common + ["-pass", "1", "-passlogfile", passlog,
+                          "-f", "null", devnull])
+            run(common + ["-pass", "2", "-passlogfile", passlog, out])
+            size = out.stat().st_size if out.exists() else 0
+            log(f"  输出 {size / 1024 / 1024:.2f} MB")
+            if 0 < size <= max_bytes:
+                return out
+            kbps = int(kbps * 0.85)
+        raise RuntimeError(f"转码结果超过 {self.max_mb} MB")
+
     def validate(self, path):
         info = self.probe(path)
-        o = self.cfg["output"]
         problems = []
-        if info["width"] != int(o["width"]) or info["height"] != int(o["height"]):
-            problems.append(f"尺寸 {info['width']}x{info['height']} != {o['width']}x{o['height']}")
-        if info["duration"] < self.duration - 0.02:
-            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration}s")
+        if info["width"] != self.width or info["height"] != self.height:
+            problems.append(f"尺寸 {info['width']}x{info['height']} != {self.width}x{self.height}")
+        if info["duration"] < self.duration_min - 0.02:
+            problems.append(f"时长 {info['duration']:.3f}s 少于 {self.duration_min}s")
+        if self.duration_max is not None and info["duration"] > self.duration_max + 0.03:
+            problems.append(f"时长 {info['duration']:.3f}s 超过 {self.duration_max}s")
         size_mb = path.stat().st_size / 1024 / 1024
         if size_mb > self.max_mb:
             problems.append(f"体积 {size_mb:.2f} MB 超过 {self.max_mb} MB")
@@ -531,7 +583,7 @@ class Workflow:
             self.emit_project(proj, safe)
             comp = self.resolve_comp(proj)
             rendered = self.render(proj, workdir, comp)
-            final = self.out_dir / f"{safe}_{self.cfg['output']['width']}x{self.cfg['output']['height']}.mp4"
+            final = self.out_dir / f"{safe}_{self.width}x{self.height}.mp4"
             shutil.copyfile(rendered, final)
             self.validate(final)
             log(f"完成: {final}")
@@ -567,7 +619,7 @@ class Workflow:
             self.set_high_quality(proj, workdir)
             self.emit_project(proj, safe)
             rendered = self.render(proj, workdir, self.cfg["outer_comp"])
-            final = self.out_dir / f"{safe}_{self.cfg['output']['width']}x{self.cfg['output']['height']}.mp4"
+            final = self.out_dir / f"{safe}_{self.width}x{self.height}.mp4"
             shutil.copyfile(rendered, final)
             self.validate(final)
             if self.keep:
@@ -601,6 +653,8 @@ def main():
                     help="动画层与卡片区域的适配方式，默认 contain")
     ap.add_argument("--input-fps", type=float, default=30,
                     help="序列帧的原始帧率，默认 30")
+    ap.add_argument("--spec", default=None,
+                    help="输出规格：harmony（鸿蒙，默认）或 huawei4（华为 4.0）")
     ap.add_argument("--no-sharpen", action="store_true",
                     help="不自动给动画序列图层添加 Unsharp Mask 锐化")
     ap.add_argument("--keep", action="store_true",
@@ -615,7 +669,7 @@ def main():
     wf = Workflow(cfg, args.bg, args.out_dir, args.name,
                   args.fit, args.keep, args.input_fps,
                   args.anim, args.anim_fit, args.project, args.comp,
-                  args.relink, args.no_sharpen)
+                  args.relink, args.no_sharpen, args.spec)
     wf.execute()
 
 

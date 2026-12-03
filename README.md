@@ -37,7 +37,7 @@
 
 ```
 output/
-├─ <名称>_2880x1792.mp4      成品视频
+├─ <名称>_<尺寸>.mp4          成品视频（harmony 2880x1792 / huawei4 1344x1408）
 ├─ <名称>.ecproj             可继续编辑的工程（AE 版为 .aep）
 └─ <名称>_素材/               工程用到的素材（序列帧在 seq_<id>/ 下）
 ```
@@ -68,11 +68,11 @@ EffectCraft 版的路径和默认参数在 `workflow/config.json`：
 | `footage_item_id` | 模板里背景素材槽的条目 id（默认 2） |
 | `card` | 圆角卡片区域：宽高和中心点，单位是 1440×1792 画布坐标 |
 | `sharpen_anim` / `sharpen_amount` / `sharpen_radius` | 动画序列层的锐化开关和参数 |
-| `output.width` / `height` | 输出尺寸，固定 2880×1792 |
-| `output.fps` | 输出帧率，默认 30 |
-| `output.duration` | 目标时长，默认 7.033 秒（211 帧） |
-| `output.max_mb` | 体积上限，默认 4 MB |
-| `output.bitrate_kbps` | 初始码率，超体积会自动降低重渲 |
+| `default_spec` | 默认输出规格：`harmony`（鸿蒙）或 `huawei4`（华为 4.0） |
+| `specs.harmony` | 鸿蒙规格：2880×1792、7.033 秒、≤4 MB、左内容 + 右白遮罩 |
+| `specs.huawei4` | 华为 4.0 规格：1344×1408、6.9 秒、≤2 MB、只有左侧内容 |
+| `specs.*.duration_min` / `duration_max` | 时长校验范围 |
+| `specs.*.post_filter` | 渲染后的裁切/缩放滤镜（华为 4.0 用） |
 
 > 换模板时，`inner_comp`、`outer_comp`、`footage_item_id`、`card` 可能需要一起调整；如果只是换背景/动画，不用改这些。
 
@@ -89,6 +89,25 @@ ffmpeg -version
 首次运行会把 `templates/popup_template.aep` 导入成 `templates/base.ecproj` 并缓存。之后每次运行都复制这份缓存。
 
 **改了 AE 模板后，先删除 `templates/base.ecproj`**，下次运行会重新导入。
+
+---
+
+## 输出规格（`--spec`）
+
+| 规格 | 尺寸 | 时长 | 体积 | 画面 |
+| --- | --- | --- | --- | --- |
+| `harmony`（默认） | 2880×1792 | 7.033 秒 / 211 帧 | ≤ 4 MB | 左侧内容 + 右侧白色遮罩 |
+| `huawei4` | 1344×1408 | 6.9 秒 / 207 帧 | ≤ 2 MB | 只有左侧内容，无右侧遮罩 |
+
+```powershell
+python workflow\build.py --bg "背景.mp4" --spec huawei4 --name 华为弹窗
+```
+
+华为 4.0 的做法：先按鸿蒙模板渲染 2880×1792 母版，再裁出左栏 1440×1792、缩放到 1344 宽、取上部 1344×1408，最后转码到 2 MB 以内。圆角、背景、动画层、产品图标等设计与鸿蒙版一致。
+
+华为 4.0 **不要求弹窗铺满画布**，可以保留原设计的上下留白；但内部实际弹窗高度至少 **448 px**，与鸿蒙系列一致。
+
+> 华为 4.0 的裁切参数在 `workflow/config.json` 的 `specs.huawei4.post_filter` 里，如果实际交付要求不同的取景范围，可以直接调整这条 FFmpeg 滤镜。
 
 ---
 
@@ -144,6 +163,12 @@ python workflow\build.py --bg "D:\素材\背景.png" --name 雪山弹窗
 
 也可以把背景素材直接拖到 `workflow\run.cmd` 上（纯背景模式）。
 
+华为 4.0 规格：
+
+```powershell
+python workflow\build.py --bg "D:\素材\背景.mp4" --spec huawei4 --name 华为4弹窗
+```
+
 ### 场景 2：背景 + 透明动画
 
 ```powershell
@@ -194,6 +219,7 @@ python workflow\build.py --project "D:\素材\ej.ecproj" --relink "D:\素材\ej�
 | `--relink` | 工程模式可选。素材目录，自动重链缺失素材 |
 | `--comp` | 工程模式可选。要渲染的合成名，默认当前激活合成 |
 | `--input-fps` | 序列帧的原始帧率，默认 30 |
+| `--spec` | 输出规格：`harmony`（默认）或 `huawei4` |
 | `--fit` | 背景适配：`cover`（默认，铺满裁切）或 `contain`（完整显示，可能露黑边） |
 | `--anim-fit` | 动画适配：`contain`（默认，完整显示）或 `cover`（铺满裁切） |
 | `--name` | 输出文件名，默认取背景/工程名 |
@@ -220,16 +246,19 @@ python workflow\build.py --project "D:\素材\ej.ecproj" --relink "D:\素材\ej�
 ffprobe -v error -select_streams v:0 -show_entries stream=width,height,nb_frames:format=duration,size -of default=noprint_wrappers=1 "output\背景_2880x1792.mp4"
 ```
 
+华为 4.0 把文件名换成 `output\背景_1344x1408.mp4`。
+
 应满足：
 
-| 项目 | 期望 |
-| --- | --- |
-| 尺寸 | 2880×1792 |
-| 帧数 | 211 |
-| 时长 | ≥ 7 秒（实际 7.033） |
-| 体积 | ≤ 4 MB |
-| 左栏 | 圆角卡片内为背景/动画，卡片外透明（MP4 中为黑） |
-| 右栏 | 纯白圆角遮罩 |
+| 项目 | `harmony` | `huawei4` |
+| --- | --- | --- |
+| 尺寸 | 2880×1792 | 1344×1408 |
+| 帧数 | 211 | 207 |
+| 时长 | ≥ 7 秒（实际 7.033） | 5–7 秒（实际 6.9） |
+| 体积 | ≤ 4 MB | ≤ 2 MB |
+| 内部弹窗高度 | ≥ 448 px | ≥ 448 px（不要求铺满） |
+| 右栏 | 纯白圆角遮罩 | 无，只有左侧内容 |
+| 左栏 | 圆角卡片内为背景/动画，卡片外透明 | 同左 |
 
 再抽几帧看画面：
 
@@ -296,15 +325,17 @@ ffmpeg -y -ss 6.5 -i "output\背景_2880x1792.mp4" -frames:v 1 check_6s.png
 模式：背景 + 动画
 - 背景：D:\素材\bg.mp4
 - 动画：D:\素材\anim（PNG 序列，带 alpha；没有就留空）
+- 规格：harmony（鸿蒙）或 huawei4（华为 4.0）
 - 输出名：雪山弹窗
 
 要求：
 1. 先阅读根目录 README.md 和 workflow/config.json；不要修改配置，除非我明确要求。
 2. 不要修改或删除原始素材、用户工程；工作流会在副本上操作。
 3. 运行：
-   python workflow\build.py --bg "D:\素材\bg.mp4" --anim "D:\素材\anim" --name "雪山弹窗"
+   python workflow\build.py --bg "D:\素材\bg.mp4" --anim "D:\素材\anim" --spec harmony --name "雪山弹窗"
 4. 完成后必须校验：
-   - 2880×1792，211 帧，时长 ≥ 7 秒，体积 ≤ 4 MB
+   - harmony：2880×1792、211 帧、时长 ≥ 7 秒、体积 ≤ 4 MB
+   - huawei4：1344×1408、207 帧、时长 5–7 秒、体积 ≤ 2 MB
    - 输出 .ecproj 和 _素材 文件夹存在，工程无缺失素材
 5. 抽取约 1s / 3s / 6.5s 三帧检查：
    - 顶部没有裁切线
@@ -318,7 +349,7 @@ ffmpeg -y -ss 6.5 -i "output\背景_2880x1792.mp4" -frames:v 1 check_6s.png
 工程模式把第 3 步换成：
 
 ```text
-python workflow\build.py --project "D:\素材\ej.ecproj" --relink "D:\素材\ej素材" --comp "耳机弹窗" --name "耳机成品"
+python workflow\build.py --project "D:\素材\ej.ecproj" --relink "D:\素材\ej素材" --comp "耳机弹窗" --spec huawei4 --name "耳机成品"
 ```
 
 ### Agent 的执行步骤
@@ -342,14 +373,15 @@ python workflow\build.py --project "D:\素材\ej.ecproj" --relink "D:\素材\ej�
 ### Agent 验收清单
 
 ```text
-[ ] output/<名称>_2880x1792.mp4 存在
-[ ] ffprobe: 2880×1792
-[ ] ffprobe: 211 帧，时长 ≥ 7 秒
-[ ] 体积 ≤ 4 MB
+[ ] output/<名称>_<尺寸>.mp4 存在（harmony 为 2880x1792，huawei4 为 1344x1408）
+[ ] ffprobe 尺寸与所选规格一致
+[ ] ffprobe 帧数/时长符合：harmony 211 帧、≥7 秒；huawei4 207 帧、5–7 秒
+[ ] 体积符合：harmony ≤4 MB；huawei4 ≤2 MB
 [ ] 1s / 3s / 6.5s 三帧画面正常
 [ ] 顶部无裁切/露边
+[ ] 内部弹窗高度 ≥ 448 px（华为 4.0 不要求铺满）
 [ ] 左栏动画透明度正常
-[ ] 右栏纯白遮罩
+[ ] harmony 右栏纯白遮罩；huawei4 无右栏
 [ ] output/<名称>.ecproj 存在
 [ ] output/<名称>_素材/ 存在
 [ ] 工程 info 里 missing 为空
@@ -380,10 +412,21 @@ popup_content (1440×1792)
 
 ### 交付规格
 
+**鸿蒙系列（`harmony`）**
+
 - MP4 / H.264，2880×1792，30 fps，211 帧 / 7.033 秒，≤ 4 MB
 - 左栏：圆角卡片内为「背景 + 动画」，卡片外透明（MP4 中以黑色承载）
 - 右栏：纯白圆角遮罩
 - 内部弹窗高度至少 448 px
+
+**华为 4.0（`huawei4`）**
+
+- MP4 / H.264，1344×1408，30 fps，207 帧 / 6.9 秒，≤ 2 MB
+- 只有左侧内容，无右侧白色遮罩
+- 时长 5–7 秒，其余设计与鸿蒙系列一致
+- 弹窗不必铺满画布，内部弹窗高度至少 448 px
+
+详见 `specs/10_预览视频交付规格.md` 和 `specs/11_华为4.0耳机弹窗交付规格.md`。
 
 ### AE 版
 

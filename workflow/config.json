@@ -15,12 +15,31 @@
   "sharpen_anim": true,
   "sharpen_amount": 40,
   "sharpen_radius": 1.0,
-  "output": {
-    "width": 2880,
-    "height": 1792,
-    "fps": 30,
-    "duration": 7.033,
-    "max_mb": 4,
-    "bitrate_kbps": 4100
+  "default_spec": "harmony",
+  "specs": {
+    "harmony": {
+      "label": "鸿蒙系列",
+      "width": 2880,
+      "height": 1792,
+      "fps": 30,
+      "duration": 7.033,
+      "duration_min": 7.0,
+      "duration_max": null,
+      "max_mb": 4,
+      "bitrate_kbps": 4100,
+      "post_filter": ""
+    },
+    "huawei4": {
+      "label": "华为 4.0",
+      "width": 1344,
+      "height": 1408,
+      "fps": 30,
+      "duration": 6.9,
+      "duration_min": 5.0,
+      "duration_max": 7.0,
+      "max_mb": 1.95,
+      "bitrate_kbps": 1900,
+      "post_filter": "crop=1440:1792:0:0,scale=1344:1672:flags=lanczos,crop=1344:1408:0:0"
+    }
   }
 }
