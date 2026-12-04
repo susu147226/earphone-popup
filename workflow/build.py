@@ -51,6 +51,11 @@ function loopLayer(layer) {
     if (tr) tr.expression = "loopOut('cycle')";
   } catch (e) { writeLn("WARN 循环设置失败: " + e); }
 }
+function extendLayerTo(layer, duration) {
+  layer.startTime = 0;
+  layer.inPoint = 0;
+  layer.outPoint = duration;
+}
 function fitLayer(layer, sw, sh, mode, cardW, cardH, cx, cy, requireCover) {
   if (!sw || !sh) fail("素材尺寸无效");
   var k = mode === "contain"
@@ -58,8 +63,7 @@ function fitLayer(layer, sw, sh, mode, cardW, cardH, cx, cy, requireCover) {
     : Math.max(cardW / sw, cardH / sh);
   layer.transform.anchorPoint.setValue([sw / 2, sh / 2, 0]);
   layer.transform.scale.setValue([k * 100, k * 100, 100]);
-  layer.transform.position.setValue([cx, cy, 0]);
-  var left = cx - sw * k / 2, top = cy - sh * k / 2;
+  layer.transform.position.setValue([cx, cy, 0]);  var left = cx - sw * k / 2, top = cy - sh * k / 2;
   if (requireCover && (left > 0.5 || top > cy - cardH / 2 + 0.5 ||
       left + sw * k < cx + cardW / 2 - 0.5 ||
       top + sh * k < cy + cardH / 2 - 0.5)) {
@@ -86,30 +90,40 @@ if (CFG.animId) {
   var animItem = findItemById(CFG.animId);
   if (!animItem) fail("找不到动画素材条目 id=" + CFG.animId);
 
-  var content = app.project.items.addComp("popup_content", 1440, 1792, 1, inner.duration, 30);
-  var bgCopy = content.layers.add(bgItem);
-  bgCopy.startTime = 0; bgCopy.inPoint = 0; bgCopy.outPoint = content.duration;
-  fitLayer(bgCopy, bgItem.width, bgItem.height, "cover",
+  bgLayer.replaceSource(bgItem, false);
+  try { bgLayer.name = "背景"; } catch (e) {}
+  fitLayer(bgLayer, bgItem.width, bgItem.height, "cover",
            CFG.cardW, CFG.cardH, CFG.cx, CFG.cy, true);
-  if (bgItem.duration < content.duration - 0.02) loopLayer(bgCopy);
+  extendLayerTo(bgLayer, inner.duration);
+  if (bgItem.duration < inner.duration - 0.02) loopLayer(bgLayer);
 
-  var animLayer = content.layers.add(animItem);
-  animLayer.startTime = 0; animLayer.inPoint = 0; animLayer.outPoint = content.duration;
+  var matteLayer = null;
+  for (var m = 1; m <= inner.numLayers; m++) {
+    if (inner.layer(m).name === CFG.matteLayer) { matteLayer = inner.layer(m); break; }
+  }
+  if (!matteLayer) fail("找不到动画遮罩层: " + CFG.matteLayer);
+  var matteCopy = matteLayer.duplicate();
+  try { matteCopy.name = "动画遮罩"; } catch (e) {}
+
+  var animLayer = inner.layers.add(animItem);
+  animLayer.moveAfter(matteCopy);
+  try { animLayer.trackMatteType = TrackMatteType.ALPHA; }
+  catch (e) { animLayer.trackMatteType = 5013; }
+  try { animLayer.name = "动画"; } catch (e) {}
   fitLayer(animLayer, animItem.width, animItem.height, CFG.animFit,
            CFG.cardW, CFG.cardH, CFG.cx, CFG.cy, false);
-  if (animItem.duration < content.duration - 0.02) loopLayer(animLayer);
-
-  bgLayer.replaceSource(content, false);
-  bgLayer.transform.anchorPoint.setValue([inner.width / 2, inner.height / 2, 0]);
-  bgLayer.transform.scale.setValue([100, 100, 100]);
-  bgLayer.transform.position.setValue([inner.width / 2, inner.height / 2, 0]);
-  bgLayer.startTime = 0; bgLayer.inPoint = 0; bgLayer.outPoint = inner.duration;
+  if (CFG.animOffsetX || CFG.animOffsetY) {
+    animLayer.transform.position.setValue(
+      [CFG.cx + CFG.animOffsetX, CFG.cy + CFG.animOffsetY, 0]);
+  }
+  extendLayerTo(animLayer, inner.duration);
+  if (animItem.duration < inner.duration - 0.02) loopLayer(animLayer);
   inner.frameRate = 30;
-  writeLn("OK 双图层合成: " + bgItem.name + " + " + animItem.name);
+  writeLn("OK 独立图层: 背景 + 动画（各自可调）");
 } else {
   fitLayer(bgLayer, bgItem.width, bgItem.height, CFG.fit,
            CFG.cardW, CFG.cardH, CFG.cx, CFG.cy, true);
-  bgLayer.startTime = 0; bgLayer.inPoint = 0; bgLayer.outPoint = inner.duration;
+  extendLayerTo(bgLayer, inner.duration);
   if (bgItem.duration < inner.duration - 0.02) loopLayer(bgLayer);
   writeLn("OK 单图层: " + bgItem.name + " " + bgItem.width + "x" + bgItem.height);
 }
@@ -178,7 +192,8 @@ def run(cmd, check=True, capture=True, input_text=None):
 class Workflow:
     def __init__(self, cfg, bg, out_dir, name, fit, keep, input_fps,
                  anim=None, anim_fit="contain", project=None, comp=None,
-                 relink=None, no_sharpen=False, spec=None):
+                 relink=None, no_sharpen=False, spec=None,
+                 anim_offset_x=None, anim_offset_y=None, card_height=None):
         self.cfg = cfg
         self.bg = Path(bg).resolve() if bg else None
         self.anim = Path(anim).resolve() if anim else None
@@ -191,6 +206,15 @@ class Workflow:
         self.name = name or base_name
         self.fit = fit
         self.anim_fit = anim_fit
+        self.anim_offset_x = float(
+            anim_offset_x if anim_offset_x is not None
+            else cfg.get("anim_offset_x", 0))
+        self.anim_offset_y = float(
+            anim_offset_y if anim_offset_y is not None
+            else cfg.get("anim_offset_y", 0))
+        self.card_height = float(
+            card_height if card_height is not None
+            else (cfg.get("card") or {}).get("height_override") or 0)
         self.keep = keep
         self.input_fps = input_fps
         self.cli = Path(cfg["effectcraft_cli"])
@@ -355,11 +379,39 @@ class Workflow:
             "cy": float(self.cfg["card"]["center_y"]),
             "fit": self.fit,
             "animFit": self.anim_fit,
+            "matteLayer": (self.cfg.get("card") or {}).get("matte_layer", ""),
+            "animOffsetX": self.anim_offset_x,
+            "animOffsetY": self.anim_offset_y,
         }
         path = workdir / "fit.jsx"
         path.write_text(FIT_JSX.replace("__CFG__", json.dumps(cfg, ensure_ascii=False)),
                         encoding="utf-8")
         return path
+
+    def apply_card_height(self, proj):
+        """把模板圆角卡片改成指定高度，保持顶部位置不变。"""
+        if not self.card_height:
+            return
+        comp = self.cfg["inner_comp"]
+        layers = self.cfg.get("card", {}).get("shape_layers") or []
+        if not layers:
+            raise RuntimeError("配置缺少 card.shape_layers，无法调整卡片高度")
+        for name in layers:
+            p = run([self.cli, "--project", proj, "get", comp, name,
+                     "contents/group/contents/rect/size", "--json"])
+            size = json.loads(p.stdout)["value"]
+            p = run([self.cli, "--project", proj, "get", comp, name,
+                     "transform/position", "--json"])
+            pos = json.loads(p.stdout)["value"]
+            top = float(pos[1]) - float(size[1]) / 2
+            new_y = top + self.card_height / 2
+            new_size = f"[{float(size[0])},{self.card_height}]"
+            new_pos = f"[{float(pos[0])},{new_y},0]"
+            run([self.cli, "--project", proj, "set", comp, name,
+                 "contents/group/contents/rect/size", new_size, "--save"])
+            run([self.cli, "--project", proj, "set", comp, name,
+                 "transform/position", new_pos, "--save"])
+        log(f"卡片高度: {self.card_height}（保持顶部位置）")
 
     def build_project(self, workdir, media, anim):
         base = self.ensure_base_project()
@@ -375,6 +427,7 @@ class Workflow:
         anim_id = self.import_anim(proj, anim) if anim else None
         jsx = self.write_fit_script(workdir, anim_id)
         run([self.cli, "--project", proj, "script", jsx, "--save"])
+        self.apply_card_height(proj)
         return proj
 
     # ---------- 渲染 ----------
@@ -651,6 +704,12 @@ def main():
                     help="背景与卡片区域的适配方式，默认 cover")
     ap.add_argument("--anim-fit", choices=["contain", "cover"], default="contain",
                     help="动画层与卡片区域的适配方式，默认 contain")
+    ap.add_argument("--anim-offset-x", type=float, default=None,
+                    help="动画层水平偏移（1440×1792 卡片坐标，正数向右）")
+    ap.add_argument("--anim-offset-y", type=float, default=None,
+                    help="动画层垂直偏移（1440×1792 卡片坐标，正数向下）")
+    ap.add_argument("--card-height", type=float, default=None,
+                    help="圆角卡片高度（1440×1792 坐标，保持顶部位置）；不填用模板原值")
     ap.add_argument("--input-fps", type=float, default=30,
                     help="序列帧的原始帧率，默认 30")
     ap.add_argument("--spec", default=None,
@@ -669,7 +728,8 @@ def main():
     wf = Workflow(cfg, args.bg, args.out_dir, args.name,
                   args.fit, args.keep, args.input_fps,
                   args.anim, args.anim_fit, args.project, args.comp,
-                  args.relink, args.no_sharpen, args.spec)
+                  args.relink, args.no_sharpen, args.spec,
+                  args.anim_offset_x, args.anim_offset_y, args.card_height)
     wf.execute()
 
 

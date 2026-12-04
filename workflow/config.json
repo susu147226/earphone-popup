@@ -10,7 +10,12 @@
     "width": 1440,
     "height": 1668,
     "center_x": 720,
-    "center_y": 958.25
+    "center_y": 958.25,
+    "shape_layers": [
+      "形状图层 1",
+      "形状图层 2"
+    ],
+    "matte_layer": "形状图层 1"
   },
   "sharpen_anim": true,
   "sharpen_amount": 40,

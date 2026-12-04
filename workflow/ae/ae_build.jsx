@@ -183,25 +183,29 @@ function buildLayers() {
 
   if (JOB.animMedia) {
     var animItem = importMedia(JOB.animMedia, JOB.animSequence);
-    var content = app.project.items.addComp(
-      "popup_content", 1440, 1792, 1, inner.duration, JOB.fps);
-    var bcopy = content.layers.add(bgItem);
-    fitLayer(bcopy, bgItem.width, bgItem.height, "cover",
+    bgLayer.replaceSource(bgItem, false);
+    try { bgLayer.name = "背景"; } catch (e) {}
+    fitLayer(bgLayer, bgItem.width, bgItem.height, "cover",
              JOB.card.w, JOB.card.h, JOB.card.cx, JOB.card.cy);
-    extendLayer(bcopy, content.duration);
-    if (bgItem.duration < content.duration - 0.02) loopLayer(bcopy);
+    extendLayer(bgLayer, inner.duration);
+    if (bgItem.duration < inner.duration - 0.02) loopLayer(bgLayer);
 
-    var alayer = content.layers.add(animItem);
+    var matteLayer = null;
+    for (var m = 1; m <= inner.numLayers; m++) {
+      if (inner.layer(m).name === JOB.matteLayer) { matteLayer = inner.layer(m); break; }
+    }
+    if (!matteLayer) throw new Error("matte layer not found: " + JOB.matteLayer);
+    var matteCopy = matteLayer.duplicate();
+    try { matteCopy.name = "动画遮罩"; } catch (e) {}
+
+    var alayer = inner.layers.add(animItem);
+    alayer.moveAfter(matteCopy);
+    alayer.trackMatteType = TrackMatteType.ALPHA;
+    try { alayer.name = "动画"; } catch (e) {}
     fitLayer(alayer, animItem.width, animItem.height, JOB.animFit,
              JOB.card.w, JOB.card.h, JOB.card.cx, JOB.card.cy);
-    extendLayer(alayer, content.duration);
-    if (animItem.duration < content.duration - 0.02) loopLayer(alayer);
-
-    bgLayer.replaceSource(content, false);
-    bgLayer.transform.anchorPoint.setValue([inner.width / 2, inner.height / 2]);
-    bgLayer.transform.scale.setValue([100, 100]);
-    bgLayer.transform.position.setValue([inner.width / 2, inner.height / 2]);
-    extendLayer(bgLayer, inner.duration);
+    extendLayer(alayer, inner.duration);
+    if (animItem.duration < inner.duration - 0.02) loopLayer(alayer);
     inner.frameRate = JOB.fps;
   }
   inner.frameRate = JOB.fps;

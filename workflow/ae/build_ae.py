@@ -239,6 +239,7 @@ class AEWorkflow:
             "statusPath": str(workdir / "status.json"),
             "comp": comp,
             "innerComp": self.cfg["inner_comp"],
+            "matteLayer": (self.cfg.get("card") or {}).get("matte_layer", ""),
             "bgMedia": str(media["path"]) if media else "",
             "bgSequence": bool(media and media["sequence"]),
             "animMedia": str(anim["path"]) if anim else "",
